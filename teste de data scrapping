@@ -1,0 +1,104 @@
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.by import By
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as ec
+from webdriver_manager.chrome import ChromeDriverManager
+import pandas as pd
+import time
+chrome_options = Options()
+chrome_options.add_argument("--headless")
+chrome_options.add_argument("--window-size=1920x1080")
+chrome_options.add_argument("user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36")
+
+service = Service(ChromeDriverManager().install())
+driver = webdriver.Chrome(service=service, options=chrome_options)
+
+try:
+
+    url = "https://www.reclameaqui.com.br/empresa/ifood/lista-reclamacoes/"
+    driver.get(url)
+
+
+    try:
+        WebDriverWait(driver, 5).until(
+            ec.element_to_be_clickable((By.ID, "onetrust-accept-btn-handler"))
+        ).click()
+    except:
+        pass
+
+
+    WebDriverWait(driver, 10).until(
+        ec.presence_of_element_located((By.CSS_SELECTOR, "div.sc-1sm4sxr-0"))
+    )
+
+
+    print("\nExtraindo dados quantitativos...")
+
+
+    total_reclamacoes = driver.find_element(By.CSS_SELECTOR, "p.sc-1sm4sxr-8").text
+    nota_empresa = driver.find_element(By.CSS_SELECTOR, "span.sc-1sm4sxr-9").text
+    percentual_resposta = driver.find_element(By.XPATH, "//p[contains(text(),'respondidas')]/preceding-sibling::p").text
+    percentual_solucao = driver.find_element(By.XPATH, "//p[contains(text(),'avaliadas')]/preceding-sibling::p").text
+
+
+    categorias = {}
+    categoria_section = driver.find_element(By.XPATH, "//h3[contains(text(),'Problema')]/following-sibling::div")
+    for item in categoria_section.find_elements(By.CSS_SELECTOR, "label.sc-1sm4sxr-1"):
+        nome = item.find_element(By.TAG_NAME, "span").text
+        quantidade = item.find_element(By.TAG_NAME, "small").text
+        categorias[nome] = quantidade
+
+
+    print("Extraindo reclamações...")
+    reclamacoes = []
+
+
+    for pagina in range(1, 4):
+        if pagina > 1:
+            try:
+                WebDriverWait(driver, 5).until(
+                  ec.element_to_be_clickable((By.XPATH, f"//a[contains(@href, 'pagina={pagina}')]"))
+                ).click()
+                time.sleep(2)
+            except:
+                break
+
+
+        for card in driver.find_elements(By.CSS_SELECTOR, "div.sc-1sm4sxr-0.eTefEL"):
+            try:
+                titulo = card.find_element(By.CSS_SELECTOR, "h4.sc-1sm4sxr-5").text
+                local_data = card.find_element(By.CSS_SELECTOR, "span.sc-1sm4sxr-6").text
+                status = card.find_element(By.CSS_SELECTOR, "span.sc-1sm4sxr-7").text
+                descricao = card.find_element(By.CSS_SELECTOR, "p.sc-1sm4sxr-10").text
+
+                reclamacoes.append({
+                    "Título": titulo,
+                    "Local/Data": local_data,
+                    "Status": status,
+                    "Descrição": descricao
+                })
+            except Exception as e:
+                print(f"Erro em uma reclamação: {str(e)}")
+
+
+
+    df_quantitativos = pd.DataFrame({
+        "Métrica": ["Total de Reclamações", "Nota da Empresa", "Percentual de Resposta", "Percentual de Solução"],
+        "Valor": [total_reclamacoes, nota_empresa, percentual_resposta, percentual_solucao]
+    })
+
+    df_categorias = pd.DataFrame(list(categorias.items()), columns=["Categoria", "Quantidade"])
+    df_reclamacoes = pd.DataFrame(reclamacoes)
+
+
+    with pd.ExcelWriter("reclame_aqui_ifood.xlsx") as writer:
+        df_quantitativos.to_excel(writer, sheet_name="Resumo", index=False)
+        df_categorias.to_excel(writer, sheet_name="Categorias", index=False)
+        df_reclamacoes.to_excel(writer, sheet_name="Reclamações", index=False)
+
+    print("Extração concluída! Dados salvos em 'reclame_aqui_ifood.xlsx'")
+
+finally:
+    driver.quit()
